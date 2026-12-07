@@ -17,8 +17,6 @@ WITH monthly AS
 
     FROM pharma.pharma_sales
 
-    WHERE [Date] IS NOT NULL
-
     GROUP BY
         DATEFROMPARTS(
             YEAR([Date]),
@@ -49,6 +47,12 @@ SELECT
     invoice_lines,
     gross_sales,
     net_sales,
+    previous_month_sales,
+    ROUND(
+        100.0 * (net_sales - previous_month_sales)
+        / NULLIF(previous_month_sales, 0),
+        1
+    ) AS mom_growth_pct,
     cumulative_net_sales
 FROM monthly_analysis
 ORDER BY month_start;

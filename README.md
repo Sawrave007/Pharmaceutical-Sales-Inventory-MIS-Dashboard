@@ -1,170 +1,164 @@
 # Pharma Sales MIS: Excel → SQL Server → Power BI
 
-An end-to-end analytics project on pharmaceutical sales in Bangladesh. Raw invoice-line data is cleaned and validated in Excel, loaded into SQL Server, analysed with T-SQL, and presented in a Power BI report built on a simple star schema.
+An end-to-end MIS reporting project on pharmaceutical sales in Bangladesh. Invoice-line data is cleaned in Excel, loaded into SQL Server, validated and analysed with T-SQL, and presented in a Power BI dashboard built on SQL reporting views.
 
-> **About the data:** The dataset is synthetic a Bangladeshi pharmaceutical distribution business using 2025 sales data, 10 products, 5 territories, sales representatives, distributors, batches, and expiry dates. Deliberate data-quality issues were introduced—including duplicates, missing values, inconsistent product names, invalid quantities, and mixed date formats—to make the cleaning and validation process realistic. No real company data is used.
+> **About the data:** The dataset is synthetic. It models a Bangladeshi pharmaceutical distribution business in 2025, with 10 products, 5 territories, 13 sales representatives, 8 distributors, and batch and expiry dates. Deliberate data-quality issues (duplicates, missing values, inconsistent product names, invalid quantities and mixed date formats) were introduced to make cleaning and validation realistic. No real company data is used.
 
 ---
 
 ## Pipeline
 
 ```text
-Raw CSV
+Raw CSV  (DataSets/pharma_data_raw.csv)
    ↓
-Excel — cleaning + validation
+Excel: cleaning + validation  (DataSets/pharma_data_worksheet.csv)
    ↓
-Clean CSV
+Clean CSV  (DataSets/pharma_data_clean.csv)
    ↓
-SQL Server — raw staging
+SQL Server: staging schema  (all VARCHAR, BULK INSERT)
    ↓
-SQL Server — typed sales table
+SQL Server: pharma schema  (typed table, primary key + business-rule constraints)
    ↓
-T-SQL analysis
+T-SQL validation and analysis
    ↓
-SQL reporting views
+SQL reporting view
    ↓
 Power BI dashboard
 ```
 
-| Stage            | What was done                                                                                                                                                                                                                                                                      |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Excel**     | Cleaned and validated the raw data, including duplicates, missing values, product-name variants, invalid quantities, and date formats. Added derived columns: `sales_calc`, `Net_quantity`, `net_sales`, and a near-expiry flag. Built PivotTables for exploratory sales analysis. |
-| **2. Load**      | Loaded the cleaned CSV into a SQL Server `raw` schema using `BULK INSERT`.                                                                                                                                                                                                         |
-| **3. Transform** | Loaded the data into the `pharma` schema with appropriate SQL Server data types such as `DATE`, `INT`, `DECIMAL(18,2)`, and `VARCHAR`.                                                                                                                                             |
-| **4. Analyse**   | Used T-SQL for data-quality validation, reconciliation, KPI analysis, territory/product analysis, distributor and sales-rep analysis, and sales trends.                                                                                                                            |
-| **5. Report**    | Built a Power BI report using SQL reporting views.                                                                                                                                                                                                        |
+| Stage            | What was done |
+| ---------------- | ------------- |
+| **1. Excel**     | Cleaned the raw file: removed duplicates, filled or flagged missing values, standardised product names, removed invalid quantities and unified date formats. Added derived columns (`Net_quantity`, `net_sales`, near-expiry flag) and a `sales_calc` check column. Built PivotTables for exploration. |
+| **2. Stage**     | Loaded the clean CSV into `staging.pharma_sales` with `BULK INSERT`. Every column is text so the file always loads. |
+| **3. Transform** | Moved the data into `pharma.pharma_sales` with proper types (`DATE`, `INT`, `DECIMAL(18,2)`), trimmed and upper-cased product names, and dropped `sales_calc`. Constraints reject rows that break business rules. |
+| **4. Validate**  | Read-only T-SQL checks for duplicates, name variants and business rules (see below). |
+| **5. Analyse**   | KPIs, distributor ranking, ABC product analysis, monthly trend with month-over-month growth. |
+| **6. Report**    | `pharma.vw_sales_clean` feeds a three-page Power BI report. |
+
+**Why a staging schema when the CSV is already clean?** Excel cleaning is manual, so SQL Server doesn't trust it. Staging accepts anything, the typed load catches anything that doesn't convert, and the constraints block anything that breaks a rule.
+
+---
+
+## Repository structure
+
+```text
+DataSets/
+  pharma_data_raw.csv           original synthetic data (with planted issues)
+  pharma_data_worksheet.csv     Excel working sheet with check columns
+  pharma_data_clean.csv         cleaned file loaded into SQL Server (1,995 rows)
+  pharma_data_pivot_tables.csv  Excel PivotTable output
+Sql_scripts/
+  Staging_schema/DDL.sql        1. create staging table
+  Staging_schema/BulkInsert.sql 2. load clean CSV (edit the file path)
+  Pharma_final_schema/DDL.sql   3. create typed table with constraints
+  Pharma_final_schema/insertion.sql 4. staging → pharma, with row-count check
+  Data_analysis/data_validation.sql 5. validation checks (read-only)
+  Data_analysis/Basic_analysis.sql  6. distributor KPIs, ABC analysis
+  Data_analysis/sales_analysis.sql  7. monthly trend, MoM %, running total
+  Power_BI_views/views.sql      8. reporting view for Power BI
+Power_BI/
+  dashboard screenshots
+```
+
+Run the SQL scripts in the numbered order above.
 
 ---
 
 ## Dataset
 
-The main table is `pharma.pharma_sales`, containing **one row per invoice line**.
+`pharma.pharma_sales` holds **one row per invoice line**. `Invoice_ID` is unique, so it is the primary key.
 
-
-### Dataset coverage
-
+* **Period:** January – December 2025
 * **5 territories:** Dhaka, Chattogram, Rajshahi, Khulna, Sylhet
-* **10 pharmaceutical products**
-* Tablets, capsules, sachets, and injections
+* **10 products** across tablets, capsules, sachets and injections
+* **13 sales representatives**, each assigned to one territory
 * **8 distributors**
-* Sales representatives assigned to territories
-* Batch and expiry information
-* Sales and return information
+* Batch, expiry, sales and return information
 
-The `Target` field is retained in the dataset but was **not used in the final dashboard** because the synthetic target values produced unrealistic target-achievement results and were therefore not considered suitable for meaningful reporting.
+Two lines have no recorded sales rep or distributor in the source. They are labelled `Unassigned` rather than guessed.
 
----
+The `Target` field is kept but **not used in reporting**. The synthetic targets total about BDT 170M against about BDT 3.9M of sales, so target-achievement figures would be meaningless.
 
-## Data Quality & Validation
-
-The project deliberately includes common data-quality problems found in business datasets.
-
-Validation checks include:
-
-* Duplicate invoice records
-* Missing values
-* Inconsistent product names
-* Invalid or non-positive quantities
+**Scope of "inventory":** the data has no stock-on-hand levels. Inventory analysis covers **batch shelf life at the time of sale, near-expiry sales, and returns**.
 
 ---
 
-## SQL Analysis
+## Data quality and validation
 
-SQL scripts are stored in the `sql/` folder.
+`data_validation.sql` is read-only: every issue query should return no rows. Fixes happen in the load step, not in the validation script.
 
-### Data validation
+| Check | Rule |
+| --- | --- |
+| Volume and coverage | Row counts, date range, distinct products, territories, reps, distributors |
+| Missing values | Unassigned reps and distributors, missing targets |
+| Duplicates | Repeated `Invoice_ID`; the same line entered under different IDs |
+| Name consistency | Product names that differ only by spacing; one category per product |
+| Quantities | Quantity and price must be positive; returns between 0 and quantity |
+| Arithmetic | `Sales_Amount = Quantity × Unit_Price`; `net_sales = Net_quantity × Unit_Price` |
+| Expiry | No sale after expiry; one expiry date per batch |
+| Ownership | Each sales rep belongs to one territory |
 
-* Data-volume and coverage checks
-* Duplicate detection
-* NULL profiling
-* Product-name consistency checks
-* Business-rule validation
-
-### Basic analysis
-
-* Headline sales KPIs
-* Product performance
-* ABC product analysis
-
-### Sales analysis
-
-* Monthly sales trends
-
-
-### Power BI model views
-
-`powerbi_model_views.sql` creates reporting-ready SQL views for Power BI:
-
-* `vw_sales_clean`
-
-
-The sales view preserves the **invoice-line grain** rather than incorrectly treating `Invoice_ID` as a unique transaction key.
+The table also has a primary key and CHECK constraints, so the most important rules are enforced, not only reported.
 
 ---
 
+## SQL analysis
+
+* **Distributor KPIs:** rank, invoice lines, units, gross and net sales, returned value, return rate
+* **ABC analysis:** products classed A/B/C by cumulative share of net sales
+* **Monthly trend:** gross and net sales, month-over-month growth %, cumulative net sales
+* **Reporting view `vw_sales_clean`:** adds month start, return value, days of shelf life left at sale, and shelf-life buckets (< 90, 90–179, 180–364, 365+ days)
+
+Techniques: CTEs, window functions (`RANK`, `LAG`, running `SUM`), `CASE`, `NULLIF`, views, constraints.
 
 ---
 
 ## Dashboard
 
-<!-- Add your screenshots here -->
+**Sales overview**
 
-<img width="1428" height="787" alt="Screenshot 2026-10-05 030821" src="https://github.com/user-attachments/assets/64f97a89-ccf5-4c8a-8394-d62d93d1f680" />
+![Sales overview](Power_BI/sales_overview.png)
 
-<img width="1408" height="807" alt="Screenshot 2026-10-05 030915" src="https://github.com/user-attachments/assets/b46c285c-fc46-4df5-b843-d4b3df586af9" />
+**Sales breakdown by territory, category and sales rep**
 
+![Sales breakdown](Power_BI/sales_breakdown.png)
+
+**Inventory and returns (near-expiry filter applied)**
+
+![Inventory and returns](Power_BI/inventory_returns.png)
 
 ---
 
-## Key Findings
+## Key findings
 
-<!-- Replace these with findings from the completed Power BI dashboard. -->
-
-* **Finding 1:** Identify the leading territory or product and quantify its contribution to net sales.
-* **Finding 2:** Highlight an important monthly or seasonal sales trend.
-* **Finding 3:** Identify a notable return, product-concentration, distributor, sales-rep, or expiry-related pattern.
+* **Dhaka drives the business.** It generated **41.1%** of net sales (BDT 1.62M of 3.94M), about twice Chattogram (20.8%).
+* **Sales are concentrated in a few products.** ORS (29.1%) and Insulin (19.4%) make up almost half of net sales, and four products reach 70%. Napa 500mg sells the most units (about 189K) but contributes only 7.2% of value because of its low price.
+* **No strong seasonality.** Monthly net sales stay between about BDT 250K and 393K. The peak is March and the lowest months are November and April.
+* **Returns are low.** Returned value was about BDT 8.9K, roughly 0.2% of gross sales.
+* **Near-expiry sales need watching.** 64 invoice lines (about 24K units, BDT 187K) were sold with less than 90 days of shelf life left, across six products.
 
 ---
 
 ## Tools
 
-**Excel** · **SQL Server / T-SQL** · **Power BI** 
-
-### Key technologies
+**Excel** · **SQL Server / T-SQL** · **Power BI**
 
 * Excel PivotTables and data-cleaning functions
-* SQL Server
-* T-SQL
-* `BULK INSERT`
-* SQL views
-* Window functions
-* CTEs
-* Power BI
-* DAX
+* SQL Server: `BULK INSERT`, staging and typed schemas, constraints, views
+* T-SQL: CTEs, window functions
+* Power BI and DAX
 
 ---
 
+## Project scope
 
-
-## Project Scope
-
-The project focuses on a practical MIS reporting workflow:
+The project shows a practical MIS reporting workflow:
 
 ```text
-Clean the data
-      ↓
-Validate the data
-      ↓
-Calculate reliable business metrics
-      ↓
-Analyse sales performance
-      ↓
-Build reusable reporting views
-      ↓
-Present findings in Power BI
+Clean → Validate → Calculate reliable metrics → Analyse → Build reporting views → Present in Power BI
 ```
 
-The goal is not to demonstrate complex machine learning or software engineering, but to show how business data can be **cleaned, validated, analysed, and transformed into useful management information**.
+The aim is not complex machine learning or software engineering. It is to show how business data can be **cleaned, validated, analysed and turned into useful management information**.
 
 ---
 
@@ -172,4 +166,4 @@ The goal is not to demonstrate complex machine learning or software engineering,
 
 **Sawrave Ahmed**
 
-[GitHub](https://github.com/Sawrave007?utm_source=chatgpt.com) · [LinkedIn](https://www.linkedin.com/in/sawrave-ahmed007?utm_source=chatgpt.com)
+[GitHub](https://github.com/Sawrave007) · [LinkedIn](https://www.linkedin.com/in/sawrave-ahmed007)

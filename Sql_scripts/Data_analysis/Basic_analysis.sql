@@ -1,4 +1,3 @@
-
 -- =====================================================================
 -- 1. DISTRIBUTOR PERFORMANCE / KPIs
 -- =====================================================================
@@ -8,7 +7,7 @@ SELECT
         ORDER BY SUM(net_sales) DESC
     ) AS distributor_rank,
     Distributor,
-    COUNT(DISTINCT Invoice_ID) AS invoice_lines,
+    COUNT(*) AS invoice_lines,
     SUM(Quantity) AS units_sold,
     SUM(Sales_Amount) AS gross_sales,
     SUM(net_sales) AS net_sales,
@@ -78,9 +77,3 @@ FROM abc_analysis
 
 ORDER BY
     net_sales DESC;
-
-
-
-
-
-
